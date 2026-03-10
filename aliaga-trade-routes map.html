@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Aliağa Global Ticaret Rotaları</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Rajdhani:wght@300;400;600;700&family=Orbitron:wght@400;700;900&display=swap');
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:#020b18; color:#e0f0ff; font-family:'Rajdhani',sans-serif; overflow:hidden; height:100vh; width:100vw; }
+
+  #header {
+    position:absolute; top:0; left:0; right:0; z-index:10;
+    padding:14px 24px;
+    background:linear-gradient(180deg,rgba(2,11,24,0.97) 60%,transparent);
+    display:flex; align-items:center; justify-content:space-between;
+  }
+  #header h1 {
+    font-family:'Orbitron',monospace; font-size:1.05rem; font-weight:700;
+    letter-spacing:0.18em; color:#00d4ff; text-shadow:0 0 22px rgba(0,212,255,0.6);
+  }
+  #header p { font-size:0.76rem; color:#7ab8d4; letter-spacing:0.1em; text-transform:uppercase; }
+
+  #map-container { width:100%; height:100vh; }
+  svg { width:100%; height:100%; }
+
+  .graticule { fill:none; stroke:rgba(255,255,255,0.08); stroke-width:0.5; }
+  .sphere    { fill:#031828; }
+
+  /* Countries with strong white borders */
+  .country {
+    fill:#0c2a42;
+    stroke:rgba(255,255,255,0.38);
+    stroke-width:0.65;
+    transition:fill 0.2s;
+  }
+  .country:hover { fill:#164e75; }
+
+  /* Inner mesh lines between countries */
+  .borders {
+    fill:none;
+    stroke:rgba(255,255,255,0.50);
+    stroke-width:0.9;
+  }
+
+  /* Routes */
+  .route-rail { fill:none; stroke-linecap:round; stroke-linejoin:round; }
+  .route-sea  { fill:none; stroke-linecap:round; stroke-linejoin:round; }
+
+  .belt-road    { stroke:#ffd700; stroke-width:2.8; filter:drop-shadow(0 0 5px rgba(255,215,0,0.85)); }
+  .sea-china    { stroke:#00e5ff; stroke-width:2.2; filter:drop-shadow(0 0 5px rgba(0,229,255,0.75)); }
+  .sea-gulf     { stroke:#ff8c42; stroke-width:2.0; filter:drop-shadow(0 0 4px rgba(255,107,53,0.7)); }
+  .rail-iraq    { stroke:#ff8c42; stroke-width:2.3; filter:drop-shadow(0 0 4px rgba(255,140,66,0.7)); }
+  .rail-hamburg { stroke:#7fff00; stroke-width:2.8; filter:drop-shadow(0 0 5px rgba(127,255,0,0.75)); }
+  .sea-longbeach{ stroke:#c77dff; stroke-width:2.0; filter:drop-shadow(0 0 5px rgba(199,125,255,0.75)); }
+  .sea-newyork  { stroke:#f72585; stroke-width:2.3; filter:drop-shadow(0 0 5px rgba(247,37,133,0.8)); }
+  .sea-suez     { stroke:#ff9f1c; stroke-width:2.0; filter:drop-shadow(0 0 4px rgba(255,159,28,0.7)); }
+  .sea-russia   { stroke:#ff4d6d; stroke-width:2.0; filter:drop-shadow(0 0 4px rgba(255,77,109,0.7)); }
+  .sea-brazil   { stroke:#06d6a0; stroke-width:2.0; filter:drop-shadow(0 0 5px rgba(6,214,160,0.75)); }
+
+  .anim-dash     { stroke-dasharray:14,8; animation:dashMove 3s linear infinite; }
+  .anim-dash-sl  { stroke-dasharray:14,8; animation:dashMove 5s linear infinite; }
+  .anim-dash-med { stroke-dasharray:14,8; animation:dashMove 4s linear infinite; }
+  @keyframes dashMove { to { stroke-dashoffset:-88; } }
+
+  .anim-rail { stroke-dasharray:12,5; animation:railMove 2.2s linear infinite; }
+  @keyframes railMove { to { stroke-dashoffset:-68; } }
+
+  /* ALL city labels — white with dark outline */
+  .city-label {
+    font-family:'Rajdhani',sans-serif; font-weight:700;
+    letter-spacing:0.08em; pointer-events:none;
+    paint-order: stroke fill;
+    stroke: rgba(0,0,0,0.95);
+    stroke-width: 3px;
+    stroke-linejoin: round;
+  }
+
+  /* Geographic labels */
+  .continent-label {
+    font-family:'Orbitron',monospace; font-size:11px; font-weight:400;
+    letter-spacing:0.22em; fill:rgba(255,255,255,0.30); pointer-events:none;
+    text-anchor:middle;
+    paint-order: stroke fill; stroke:rgba(0,0,0,0.5); stroke-width:2px;
+  }
+  .ocean-label {
+    font-family:'Rajdhani',sans-serif; font-size:9px; font-weight:400;
+    letter-spacing:0.18em; fill:rgba(100,190,230,0.38); pointer-events:none;
+    font-style:italic; text-anchor:middle;
+  }
+
+  /* Legend */
+  #legend {
+    position:absolute; bottom:14px; left:14px;
+    background:rgba(2,11,24,0.92); border:1px solid rgba(255,255,255,0.18);
+    border-radius:8px; padding:12px 16px; z-index:10;
+    backdrop-filter:blur(8px); min-width:255px;
+  }
+  #legend h3 {
+    font-family:'Orbitron',monospace; font-size:0.60rem; color:#00d4ff;
+    letter-spacing:0.16em; margin-bottom:10px; text-transform:uppercase;
+    border-bottom:1px solid rgba(255,255,255,0.12); padding-bottom:6px;
+  }
+  .legend-item { display:flex; align-items:center; gap:10px; margin-bottom:5px; font-size:0.76rem; color:#d8eef8; }
+  .legend-line { width:30px; height:3px; border-radius:2px; flex-shrink:0; }
+
+  /* Aliağa pulse */
+  .aliaga-pulse { animation:pulse 2.2s ease-in-out infinite; }
+  @keyframes pulse { 0%,100%{opacity:0.9} 50%{opacity:0.15} }
+
+  .city-dot { cursor:pointer; }
+
+  #tooltip {
+    position:absolute; background:rgba(2,12,28,0.97); border:1px solid #00d4ff;
+    border-radius:6px; padding:8px 13px; font-size:0.82rem; pointer-events:none;
+    display:none; z-index:20; max-width:215px;
+    box-shadow:0 0 22px rgba(0,212,255,0.25);
+  }
+  #tooltip strong { color:#00d4ff; display:block; margin-bottom:2px; font-size:0.88rem; }
+
+  .watermark {
+    position:absolute; bottom:14px; right:14px;
+    font-family:'Orbitron',monospace; font-size:0.52rem;
+    color:rgba(255,255,255,0.14); letter-spacing:0.12em; z-index:10;
+  }
+  #hint {
+    position:absolute; top:66px; right:18px;
+    font-family:'Rajdhani',sans-serif; font-size:0.68rem;
+    color:rgba(255,255,255,0.28); letter-spacing:0.08em; z-index:10;
+  }
+</style>
+</head>
+<body>
+
+<div id="header">
+  <div>
+    <h1>ALİAĞA GLOBAL TİCARET ROTALARI</h1>
+    <p>Demiryolu &amp; Denizyolu Bağlantıları — Orta Koridor / Kuşak-Yol</p>
+  </div>
+  <div style="text-align:right">
+    <p style="color:#00d4ff;font-size:0.78rem;font-weight:700">İzmir Aliağa, Türkiye</p>
+    <p>38°50'N — 26°58'E</p>
+  </div>
+</div>
+
+<div id="hint">Kaydır: Zoom · Sürükle: Pan · Hover: Detay</div>
+<div id="map-container"><svg id="map"></svg></div>
+
+<div id="legend">
+  <h3>Rota Türleri</h3>
+  <div class="legend-item">
+    <div class="legend-line" style="background:#ffd700;box-shadow:0 0 6px rgba(255,215,0,0.7)"></div>
+    <span>Orta Koridor Demiryolu (Çin→Aliağa)</span>
+  </div>
+  <div class="legend-item">
+    <div class="legend-line" style="height:0;border-bottom:3px dashed #00e5ff"></div>
+    <span>Çin→Aliağa Deniz Yolu</span>
+  </div>
+  <div class="legend-item">
+    <div class="legend-line" style="height:0;border-bottom:3px dashed #ff8c42"></div>
+    <span>Çin→Basra Körfezi + Irak Demiryolu</span>
+  </div>
+  <div class="legend-item">
+    <div class="legend-line" style="background:#7fff00;box-shadow:0 0 6px rgba(127,255,0,0.6)"></div>
+    <span>Aliağa→Hamburg Demiryolu</span>
+  </div>
+  <div class="legend-item">
+    <div class="legend-line" style="height:0;border-bottom:3px dashed #c77dff"></div>
+    <span>Aliağa→Long Beach (ABD - Pasifik)</span>
+  </div>
+  <div class="legend-item">
+    <div class="legend-line" style="height:0;border-bottom:3px dashed #f72585"></div>
+    <span>Aliağa→New York (ABD - Atlantik)</span>
+  </div>
+  <div class="legend-item">
+    <div class="legend-line" style="height:0;border-bottom:3px dashed #ff9f1c"></div>
+    <span>Aliağa→Süveyş→Avustralya</span>
+  </div>
+  <div class="legend-item">
+    <div class="legend-line" style="height:0;border-bottom:3px dashed #ff4d6d"></div>
+    <span>Aliağa→Rusya (Novorossiysk)</span>
+  </div>
+  <div class="legend-item">
+    <div class="legend-line" style="height:0;border-bottom:3px dashed #06d6a0"></div>
+    <span>Aliağa→Brezilya (Santos)</span>
+  </div>
+</div>
+
+<div id="tooltip"></div>
+<div class="watermark">ALİAĞA LOJİSTİK HUB — GLOBAL BAĞLANTILAR</div>
+
+<script>
+const svg = d3.select("#map");
+const W = window.innerWidth, H = window.innerHeight;
+svg.attr("viewBox",`0 0 ${W} ${H}`);
+
+const projection = d3.geoNaturalEarth1()
+  .scale(W/6.2).translate([W/2, H/2+28]);
+const path = d3.geoPath().projection(projection);
+const graticule = d3.geoGraticule()();
+const sphere = {type:"Sphere"};
+
+const locs = {
+  aliaga:[26.97,38.85], xian:[108.9,34.3], urumqi:[87.6,43.8],
+  almaty:[76.9,43.3], aktau:[51.2,43.6], baku:[49.9,40.4],
+  tbilisi:[44.8,41.7], nakhchivan:[45.4,39.2], kars:[43.1,40.6],
+  erzurum:[41.3,39.9], ankara:[32.9,39.9], istanbul:[29.0,41.0],
+  sofia:[23.3,42.7], budapest:[19.0,47.5], vienna:[16.4,48.2],
+  prague:[14.4,50.1], hamburg:[10.0,53.6], shanghai:[121.5,31.2],
+  malacca:[103.8,1.4], colombo:[79.9,6.9], hormuz:[56.5,26.5],
+  umm_qasr:[47.9,30.0], mosul:[43.1,36.3],
+  longbeach:[-118.2,33.8], newyork:[-74.0,40.7],
+  suez:[32.5,30.0], aden:[45.0,12.8],
+  fremantle:[115.7,-32.0], sydney:[151.2,-33.9],
+  novorossiysk:[37.8,44.7], santos:[-46.3,-23.9],
+};
+
+function ptXY(ll) { return projection(ll); }
+function gc(coords) { return {type:"Feature",geometry:{type:"LineString",coordinates:coords}}; }
+
+(async () => {
+  let countries=null, borders=null;
+  try {
+    const wr = await fetch("https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json");
+    const world = await wr.json();
+    const tr = await fetch("https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js");
+    const tt = await tr.text();
+    const exp = {}; new Function('exports',tt)(exp);
+    countries = exp.feature(world, world.objects.countries);
+    borders   = exp.mesh(world, world.objects.countries, (a,b)=>a!==b);
+  } catch(e) { console.warn(e); }
+  draw(countries, borders);
+})();
+
+function draw(countries, borders) {
+  const g = svg.append("g");
+
+  // Base layers
+  g.append("path").datum(sphere).attr("class","sphere").attr("d",path);
+  g.append("path").datum(graticule).attr("class","graticule").attr("d",path);
+
+  // Countries — filled + white border
+  if (countries) {
+    g.append("g").selectAll("path")
+      .data(countries.features).enter()
+      .append("path").attr("class","country").attr("d",path);
+  }
+  // Mesh borders (brighter)
+  if (borders) {
+    g.append("path").datum(borders).attr("class","borders").attr("d",path);
+  }
+
+  // Geographic labels
+  const geoLabels = [
+    {ll:[-95,48],   text:"KUZEY AMERİKA",   cls:"continent-label"},
+    {ll:[-58,-15],  text:"GÜNEY AMERİKA",   cls:"continent-label"},
+    {ll:[20,15],    text:"AFRİKA",           cls:"continent-label"},
+    {ll:[90,48],    text:"ASYA",             cls:"continent-label"},
+    {ll:[15,54],    text:"AVRUPA",           cls:"continent-label"},
+    {ll:[134,-25],  text:"AVUSTRALYA",       cls:"continent-label"},
+    {ll:[-35,35],   text:"ATLANTİK OKYANUSU", cls:"ocean-label"},
+    {ll:[160,5],    text:"PASİFİK OKYANUSU",  cls:"ocean-label"},
+    {ll:[75,-22],   text:"HİNT OKYANUSU",    cls:"ocean-label"},
+    {ll:[32,73],    text:"ARKTİK",           cls:"ocean-label"},
+    {ll:[34,43.5],  text:"KARADENİZ",        cls:"ocean-label", fs:"8px"},
+    {ll:[51,43],    text:"HAZAR DENİZİ",     cls:"ocean-label", fs:"8px"},
+    {ll:[18,35],    text:"AKDENİZ",          cls:"ocean-label", fs:"8px"},
+    {ll:[38,20],    text:"KIZILDENIZ",        cls:"ocean-label", fs:"8px"},
+    {ll:[51,27],    text:"BASRA KÖRFEZİ",    cls:"ocean-label", fs:"7.5px"},
+  ];
+  geoLabels.forEach(l => {
+    const c = ptXY(l.ll); if(!c) return;
+    g.append("text").attr("x",c[0]).attr("y",c[1])
+      .attr("class",l.cls).style("font-size",l.fs||null).text(l.text);
+  });
+
+  // ── ROUTE 1: Middle Corridor Rail ──
+  g.append("path").datum(gc([locs.xian,locs.urumqi,locs.almaty,locs.aktau]))
+    .attr("class","route-rail belt-road anim-rail").attr("d",path);
+  g.append("path").datum(gc([locs.aktau,[50.5,42.5],[50.0,41.5],locs.baku]))
+    .attr("class","route-sea belt-road anim-dash").attr("stroke-dasharray","7,4").attr("d",path);
+  g.append("path").datum(gc([locs.baku,locs.tbilisi,locs.nakhchivan,locs.kars,locs.erzurum,locs.ankara,locs.istanbul,locs.aliaga]))
+    .attr("class","route-rail belt-road anim-rail").attr("d",path);
+
+  // ── ROUTE 2: Sea China→Aliağa via Suez ──
+  g.append("path").datum(gc([
+    locs.shanghai,[125,25],[115,10],locs.malacca,[80,5],locs.colombo,
+    [65,12],[55,20],locs.hormuz,[45,12],locs.aden,
+    [42,12],[38,15],[35,22],[33,28],locs.suez,
+    [32,31],[30,32.5],[28,35],[27.5,37.5],locs.aliaga
+  ])).attr("class","route-sea sea-china anim-dash-sl").attr("d",path);
+
+  // ── ROUTE 3a: Sea China→Basra Gulf ──
+  g.append("path").datum(gc([
+    locs.shanghai,[125,22],[115,10],locs.malacca,
+    [80,5],locs.colombo,[65,12],[58,22],locs.hormuz,[50.5,27],locs.umm_qasr
+  ])).attr("class","route-sea sea-gulf anim-dash").attr("stroke-dasharray","10,6").attr("d",path);
+
+  // ── ROUTE 3b: Iraq Rail→Aliağa ──
+  g.append("path").datum(gc([
+    locs.umm_qasr,[44.5,32.5],locs.mosul,
+    [41.5,37.5],[39.5,38.5],locs.kars,locs.erzurum,locs.ankara,locs.aliaga
+  ])).attr("class","route-rail rail-iraq anim-rail").attr("d",path);
+
+  // ── ROUTE 4: Rail Aliağa→Hamburg ──
+  g.append("path").datum(gc([
+    locs.aliaga,locs.istanbul,[28,42],locs.sofia,
+    [22,44],locs.budapest,locs.vienna,locs.prague,[12,51.5],locs.hamburg
+  ])).attr("class","route-rail rail-hamburg anim-rail").attr("d",path);
+
+  // ── ROUTE 5: Sea Aliağa→Long Beach (via Panama) ──
+  g.append("path").datum(gc([
+    locs.aliaga,[20,36],[10,37],[0,36],[-10,36],[-20,34],
+    [-30,30],[-40,25],[-55,20],[-65,18],[-75,16],[-80,10],
+    [-83,9],[-80,8.5],[-79.5,9],[-79,8.5],
+    [-86,8.5],[-90,10],[-100,15],[-110,25],[-115,30],locs.longbeach
+  ])).attr("class","route-sea sea-longbeach anim-dash-sl").attr("d",path);
+
+  // ── ROUTE NEW: Sea Aliağa→New York (Atlantic) ──
+  g.append("path").datum(gc([
+    locs.aliaga,[20,36],[10,37],[0,36],[-8,37],
+    [-18,36],[-28,38],[-38,40],[-48,41],
+    [-58,41],[-65,40.5],[-70,40.5],locs.newyork
+  ])).attr("class","route-sea sea-newyork anim-dash-med").attr("d",path);
+
+  // ── ROUTE 6: Sea Aliağa→Suez→Australia ──
+  g.append("path").datum(gc([
+    locs.aliaga,[27.5,37],[30,33],[32.5,31.5],locs.suez,
+    [33,28],[36,22],[38.5,15],[42.5,12],locs.aden,
+    [50,12],[58,15],[65,12],[72,10],[80,5],
+    [90,5],[100,5],[108,5],[115,-15],locs.fremantle,
+    [120,-28],[130,-32],[140,-35],locs.sydney
+  ])).attr("class","route-sea sea-suez anim-dash").attr("stroke-dasharray","14,7").attr("d",path);
+
+  // ── ROUTE 7: Sea Aliağa→Russia ──
+  g.append("path").datum(gc([
+    locs.aliaga,[27.5,39],[28.5,40.5],[29.5,41.5],[31,42],[33.5,43],locs.novorossiysk
+  ])).attr("class","route-sea sea-russia anim-dash").attr("stroke-dasharray","8,5").attr("d",path);
+
+  // ── ROUTE 8: Sea Aliağa→Brazil ──
+  g.append("path").datum(gc([
+    locs.aliaga,[20,36],[10,36],[0,35],[-10,30],
+    [-20,22],[-25,15],[-30,5],[-35,-5],[-38,-15],[-40,-20],locs.santos
+  ])).attr("class","route-sea sea-brazil anim-dash-sl").attr("d",path);
+
+  // ══ CITY MARKERS ══
+  const cities = [
+    {key:"aliaga",       name:"İZMİR ALİAĞA",   color:"#00d4ff", r:8,  main:true, desc:"Ana Hub — Türkiye", fs:"11.5px"},
+    {key:"xian",         name:"Xi'an",           color:"#ffd700", r:5,             desc:"Orta Koridor Başlangıcı"},
+    {key:"urumqi",       name:"Urumqi",          color:"#ffd700", r:4,             desc:"Çin-Kazakistan Geçişi"},
+    {key:"almaty",       name:"Almatı",          color:"#ffd700", r:4,             desc:"Kazakistan Transit"},
+    {key:"aktau",        name:"Aktau",           color:"#ffd700", r:5,             desc:"Hazar Denizi Geçiş Limanı"},
+    {key:"baku",         name:"Bakü",            color:"#ffd700", r:5,             desc:"Azerbaycan — Hazar Varış"},
+    {key:"tbilisi",      name:"Tiflis",          color:"#ffd700", r:4,             desc:"Gürcistan Transit"},
+    {key:"nakhchivan",   name:"Zengezur Krd.",   color:"#ffd700", r:4,             desc:"Azerbaycan-Türkiye Bağlantısı"},
+    {key:"kars",         name:"Kars",            color:"#ffd700", r:4,             desc:"Türkiye Giriş Noktası"},
+    {key:"istanbul",     name:"İstanbul",        color:"#b8deff", r:5,             desc:"Transit Kavşak"},
+    {key:"hamburg",      name:"Hamburg",         color:"#7fff00", r:6,             desc:"Almanya — Kuzey Avrupa Hub"},
+    {key:"shanghai",     name:"Şanghay",         color:"#00e5ff", r:5,             desc:"Çin Ana Deniz Limanı"},
+    {key:"umm_qasr",     name:"Umm Qasr/Basra",  color:"#ff8c42", r:5,             desc:"Irak Körfez Limanı"},
+    {key:"longbeach",    name:"Long Beach",      color:"#c77dff", r:5,             desc:"ABD Pasifik Kapısı"},
+    {key:"newyork",      name:"New York",        color:"#f72585", r:6,             desc:"ABD Atlantik Ana Limanı", fs:"10px"},
+    {key:"suez",         name:"Süveyş Kanalı",   color:"#ff9f1c", r:5,             desc:"Süveyş Kanalı Geçişi"},
+    {key:"sydney",       name:"Sydney",          color:"#ff9f1c", r:5,             desc:"Avustralya — Doğu Kıyısı"},
+    {key:"novorossiysk", name:"Novorossiysk",    color:"#ff4d6d", r:5,             desc:"Rusya Karadeniz Limanı"},
+    {key:"santos",       name:"Santos",          color:"#06d6a0", r:5,             desc:"Brezilya — São Paulo Limanı"},
+    {key:"hormuz",       name:"Hürmüz",          color:"#ff8c42", r:3,             desc:"Hürmüz Boğazı"},
+    {key:"aden",         name:"Aden",            color:"#ff9f1c", r:3,             desc:"Aden Körfezi"},
+    {key:"malacca",      name:"Malakka",         color:"#00e5ff", r:3,             desc:"Malakka Boğazı"},
+  ];
+
+  const tooltip = document.getElementById("tooltip");
+
+  cities.forEach(city => {
+    const c = ptXY(locs[city.key]); if(!c) return;
+
+    if (city.main) {
+      [{r:16,sw:2,op:0.40,dl:"0s"},{r:26,sw:1.2,op:0.20,dl:"0.7s"},{r:38,sw:0.7,op:0.08,dl:"1.4s"}]
+        .forEach(ring => {
+          g.append("circle").attr("cx",c[0]).attr("cy",c[1]).attr("r",ring.r)
+            .attr("fill","none").attr("stroke","#00d4ff")
+            .attr("stroke-width",ring.sw).attr("opacity",ring.op)
+            .attr("class","aliaga-pulse").style("animation-delay",ring.dl);
+        });
+    }
+
+    g.append("circle").attr("cx",c[0]).attr("cy",c[1])
+      .attr("r",city.main?8:city.r)
+      .attr("fill",city.color).attr("stroke","#020b18")
+      .attr("stroke-width",city.main?2:1.2)
+      .attr("class","city-dot")
+      .style("filter",`drop-shadow(0 0 6px ${city.color})`)
+      .on("mouseover",(ev)=>{ tooltip.style.display="block"; tooltip.innerHTML=`<strong>${city.name}</strong>${city.desc}`; })
+      .on("mousemove",(ev)=>{ tooltip.style.left=(ev.pageX+16)+"px"; tooltip.style.top=(ev.pageY-12)+"px"; })
+      .on("mouseout",()=>{ tooltip.style.display="none"; });
+
+    const [ox,oy] = city.main ? [13,-11] : [6,-5];
+    g.append("text").attr("x",c[0]+ox).attr("y",c[1]+oy)
+      .attr("class","city-label")
+      .attr("fill","#ffffff")
+      .attr("text-anchor","start")
+      .style("font-size", city.fs || (city.main?"11.5px":"8.5px"))
+      .text(city.name);
+  });
+
+  // Panama label
+  const pc = ptXY([-79.5,9.0]);
+  if(pc) {
+    g.append("circle").attr("cx",pc[0]).attr("cy",pc[1]).attr("r",3)
+      .attr("fill","#c77dff").attr("opacity",0.9)
+      .style("filter","drop-shadow(0 0 4px rgba(199,125,255,0.8))");
+    g.append("text").attr("x",pc[0]+5).attr("y",pc[1]-4)
+      .attr("class","city-label").attr("fill","#ffffff")
+      .attr("stroke","rgba(0,0,0,0.95)").attr("stroke-width","3px")
+      .style("font-size","8px").text("Panama Kanalı");
+  }
+
+  // Zoom
+  svg.call(d3.zoom().scaleExtent([0.5,9])
+    .on("zoom", ev => g.attr("transform",ev.transform)));
+}
+</script>
+</body>
+</html>
